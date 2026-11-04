@@ -1,0 +1,43 @@
+# Не даёт API El-Pay Dashboard на бесплатном Render уснуть (засыпает через 15 мин
+# без запросов — и останавливается фоновый сбор данных ElPay).
+name: keep-awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # пинг раз в 10 минут (GitHub может запускать с опозданием)
+    - cron: "17 4 1 * *"     # раз в месяц — коммит, чтобы GitHub не отключил расписание (60 дней без изменений)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    if: github.event.schedule != '17 4 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Ping /api/v1/health
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -m 120 https://ai-director-platform-2.onrender.com/api/v1/health || true)
+            echo "попытка $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          exit 1
+
+  monthly-keepalive:
+    if: github.event.schedule == '17 4 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commit timestamp
+        run: |
+          date -u +%Y-%m-%dT%H:%M:%SZ > last-keepalive.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add last-keepalive.txt
+          git commit -m "keepalive $(date -u +%Y-%m-%d)"
+          git push
